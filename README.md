@@ -32,8 +32,6 @@ RQ1 is covered in Sections 2 and 4, RQ2 in Section 5, and RQ3 in Section 4.
 
 RQ2 is the center of this project. RQ1 (privacy) and RQ3 (outage) are supporting questions about conditions the system must satisfy. The detection performance in Section 5.5 corresponds to the RQ2 question "does real detection survive when runtime and precision are changed?".
 
-<!-- Needs check (author): the connecting sentences above are a draft. The wording of the RQs was not changed. -->
-
 ### 1.3 Why `lighting fire`
 
 It has a public label and can be filmed safely with a candle and a lighter. Data on hazardous behavior for public-safety purposes is hard to obtain directly because of ethics and safety, so I used the closest class among the public labels as the monitored behavior. Because I did not train the model myself, the filmed behavior is not exactly the same as the class behavior, so these results cannot be called the detection performance for real hazardous behavior. This limitation is written in Section 6.
