@@ -61,7 +61,6 @@ A face blur is also a function of $X$, but body shape, color, clothing, and back
 
 An example of the representation the server receives. The left is a fire clip for which an event was sent (event `df9a3d78`, coordinates stored on the server) and the right is an idle clip for which no event was sent (`idle_207`, extracted offline); both show only the upper-body points caught inside the frame out of 33 joint points. There is no video, only joint coordinates, so no face or background remains. The clip on the right has a hand raised toward the face, but no event was produced.
 
-
 ### 2.2 A skeleton is not anonymous
 
 A study estimated gender at about 87% and re-identification at about 80% from skeleton sequences (Moon et al., arXiv:2111.15129). So I do not claim $I(Z;I)=0$; I only write "reduced". Noise injection is future work.
@@ -71,6 +70,8 @@ A study estimated gender at about 87% and re-identification at about 80% from sk
 - Camera frames: edge memory, only during inference
 - Saved clips (only on detection): on the edge; deleted by default 10 minutes after the acknowledgment (ack), kept that long so there is room to resend if an ack is lost or wrong. The camera test in Section 5.6 ran with this reduced to 60 seconds.
 - Skeleton + metadata: edge buffer → server; deleted from the buffer on ack; the server keeps only the latest 10 by default (the Section 5.6 test ran with the setting that does not delete)
+
+> From camera input to server storage and deletion of the original was checked with the 5 short runs in Section 5.6. Deletion 60 seconds after the ack and cleanup of leftover clips at startup appeared in the log. No long-duration test was done.
 
 Deletion is a file deletion (`unlink`), not a secure erase that overwrites the contents on the storage device. If the connection is cut for a long time there is no ack, so clips stay for that time too.
 
@@ -84,22 +85,7 @@ Storing only on detection corresponds to data minimization (Art. 5(1)(c)) and pu
 
 ### 3.1 Structure
 
-```mermaid
-%%{init: {"flowchart": {"rankSpacing": 25, "nodeSpacing": 30}}}%%
-flowchart TB
-    subgraph EDGE["Edge (Jetson Orin Nano): inference, skeleton, and sending next to the camera"]
-        direction TB
-        CAM["① Camera (or clip)"] --> DET["② MoViNet-A0 (GPU)<br/>p ≥ θ for N consecutive windows?"]
-        DET -->|"detected"| POSE["③ MediaPipe Pose (CPU)<br/>skeleton extraction"]
-        POSE --> BUF["④ Event + SQLite buffer<br/>(limit 10)"]
-        BUF -.->|"10 min after ack"| DEL["Delete original clip"]
-    end
-    EDGE ==>|"⑤ MQTT QoS 1 publish ↔ ack"| SERVER
-    subgraph SERVER["Local server (Mac / PC): receive, store, and display"]
-        direction TB
-        BRK["Mosquitto broker"] --> ING["⑥ Receive and store<br/>(SQLite / PostgreSQL)"] --> UI["⑦ Web UI<br/>(list, skeleton playback)"]
-    end
-```
+![Structure: from the edge (camera, inference, skeleton, buffer) over MQTT to the server (broker, receive and store, web UI)](./assets/fig_structure.png)
 
 The GPU handles only ②, and the CPU handles the rest. The edge keeps detecting without a server, and the server receives only events, with no access to the model, the video, or the camera.
 
@@ -259,7 +245,6 @@ The scale of number formats (FP32, FP16, INT8) and the sources of error are in A
 | ONNX FP32 | 18.61 (18.57–18.65) | 2.26 | 20.88 | 53.7 | 11.62 | 107.2 | 3.65 | `run_fp32` |
 | ONNX FP16 | 22.86 (22.85–22.88) | 2.76 | 22.99 | 43.7 | 10.80 | 124.2 | 4.00 | `bench_run_int8` |
 | ONNX INT8 (ORT default) | 31.37 (31.31–31.48) | 3.80 | 35.79 | 31.9 | 11.38 | 173.4 | 5.91 | `run_fp32` |
-
 
 - **There are three sessions.** The six cells were not all measured in one session. TensorRT FP16 was included in each session, and only the ratio divided by that value is compared across sessions. The mean latency of TensorRT FP16 was the same in all three sessions at 8.23–8.27 ms.
 - **The TF32 conditions differ.** The TensorRT FP32 engine was built with `--noTF32` (strict FP32). ONNX Runtime FP32 was measured with the default options of the CUDA executor, and whether TF32 was on under these options was not checked (the documentation seems to say the default is on, and if it was on, the value is a TF32-mixed computation and hardly deserves the name "FP32"). So the two FP32 cells of the table are not guaranteed to be the same computation, and I do not decompose the runtime effect and the precision effect as a product. In the second stage the TF32 condition will be matched and measured again.
@@ -456,7 +441,6 @@ Evaluated with the 200s clips filmed on 12/19 (stand lamp, 20 fire clips + 10 co
 
 The skeletons are not what the server received; they were re-extracted offline from the same clips with the same settings (complexity 1, confidence 0.5, 640 width, 10 fps) (MediaPipe 0.10.18, Docker). The segments are 0–6 s for `fire_212` and `fire_206`, and 4.3–10.3 s for `fire_213`. In all three clips the lower body is outside the frame, so the pelvis is hardly caught (both pelvis points 0%, 12%, 0%). The ratio in this table is "the fraction of frames in which the joint was caught with visibility of 0.5 or more".
 
-
 ![95% intervals of recall and false detections per engine](./assets/fig12_final_eval.png)  
 
 #### 5.5.4 Long fire-free video (5 minutes)
@@ -476,7 +460,6 @@ The sixth to eighth are negative videos deliberately made hard to detect. No lig
 | `long_007` | Flicking the lighter on and off + lit candle + tidying the desk | 302 | **0.4961** | 0.4925 | 0.0018 |
 | `long_008` | Flicking the lighter on and off + making coffee | 300 | 0.0740 | 0.0737 | 0.0017 |
 | Total | | 40.3 min | 0 events (upper bound ≤4.5/hour) | 0 events | 0 events |
-
 
 - **There are 0 events on all three engines** ($\theta=0.07$, $N=2$). However, the FP32 maximum probability of `long_007` was 0.496, well above θ, and it never exceeded θ for two consecutive windows, so no event occurred. If the rule had been N=1, an event would have occurred in this video (θ=0.07, N=1 gives 2 events in the 8 five-minute videos, table in Section 5.5.2).
 - **The peak of `long_007`.** It is one window (0.4961) around 62 seconds of the video, concentrated in the scene of flicking the lighter on and off (about 60–75 seconds). It is higher than the video with only a lit candle (`long_006`, 0.0096) and higher than the video with only a lighter (`long_008`, 0.074). Since there is one video each, I write it only as a hypothesis: the model reacts most strongly when "the lighting motion" and "a flame" are both present (candle size alone does not explain it, see the flame-size correlation in Appendix E).
@@ -727,7 +710,6 @@ The per-window maximum probability with 1-second windows is 0.15–0.67 for 9 of
 - **No relation to flame size.** The Spearman correlation between the flame size rating I gave each clip (`flame_subj`) and the window maximum probability was 0.08, and with the number of persistence windows −0.06. In this data the hypothesis "the bigger the fire, the better it is detected" is not supported. Recomputing with the 30 clips adding the 100s was also not significant (maximum probability 0.20, p=0.29; persistence windows 0.13, p=0.48). The correlation between persistence windows and maximum probability (0.83) arises structurally (a higher maximum probability makes it easier to exceed θ consecutively), so it is not independent evidence.
 - **A relation with lighting was seen, but there is confounding.** Persistence of 2 or more was 7 of 12 under the stand lamp and 0 of 8 under room lighting (Fisher exact test p=0.015), and persistence of 3 or more was 6/12 vs 0/8 (p=0.042). But filming ran in blocks (001–003 room, 004–010 stand, 011–015 room, 016–020 stand), so lighting overlaps with changes in filming time and ignition method. I do not assert that it is due to lighting.
 - For ordinary candle ignition without a flame (`fire_015`), the per-window maximum probability stayed at 0.186.
-
 
 **Exploration clips (100s).** After the diagnosis of the existing clips, I newly filmed 10 fire clips and 10 controls with changed input conditions (lighting, composition, etc.). It corresponds to a first attempt at improvement on the input side (FP32, 2 s/0.5 s).
 
